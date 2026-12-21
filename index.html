@@ -2,6 +2,8 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ai9Sw3A8TU29kyHpWoi/cupv5+t4xSsw5OaeS30abMk='; style-src 'sha256-yf/7nOWmHBhIzlDV8hkeLK19p17hIbC47qCsYcW0O8g='; worker-src blob:; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="在瀏覽器內調整膚質、磨皮、瘦臉與妝容的離線人像修圖工具。">
@@ -152,6 +154,9 @@ select{padding:7px 10px;border-radius:8px;border:1px solid var(--line);backgroun
 @media(max-width:700px) and (max-height:530px), (max-width:920px) and (max-height:530px) and (pointer:coarse){
   .viewer.has-photo .stage{height:clamp(75px,25svh,130px)}
 }
+[data-palette="rose"]{--swatch:#ba617e}
+[data-palette="peach"]{--swatch:#d77d65}
+[data-palette="berry"]{--swatch:#975573}
 </style>
 </head>
 <body>
@@ -181,7 +186,7 @@ select{padding:7px 10px;border-radius:8px;border:1px solid var(--line);backgroun
       <div class="empty" id="empty">
         <span aria-hidden="true" class="empty-icon">＋</span>
         <strong>選一張人像照片</strong>
-        <p>可從相簿選取單人照或合照，也可拖放照片。</p>
+        <p>可選取或拖放照片，修圖全程在本機完成。</p>
         <button type="button" class="btn primary" id="empty-upload">選擇照片</button>
       </div>
       <div class="frame" id="frame" data-mode="after" hidden>
@@ -244,9 +249,9 @@ select{padding:7px 10px;border-radius:8px;border:1px solid var(--line);backgroun
     <fieldset class="group face-effects" disabled>
       <div class="group-title">上妝 <button type="button" class="text-btn" id="edit-lips">微調唇形</button></div>
       <div class="palettes" role="group" aria-label="妝容配色">
-        <button type="button" class="swatch" style="--swatch:#ba617e" data-palette="rose" aria-label="玫瑰粉" aria-pressed="true"></button>
-        <button type="button" class="swatch" style="--swatch:#d77d65" data-palette="peach" aria-label="蜜桃橘" aria-pressed="false"></button>
-        <button type="button" class="swatch" style="--swatch:#975573" data-palette="berry" aria-label="莓果紫" aria-pressed="false"></button>
+        <button type="button" class="swatch" data-palette="rose" aria-label="玫瑰粉" aria-pressed="true"></button>
+        <button type="button" class="swatch" data-palette="peach" aria-label="蜜桃橘" aria-pressed="false"></button>
+        <button type="button" class="swatch" data-palette="berry" aria-label="莓果紫" aria-pressed="false"></button>
         <span class="palette-name" id="palette-name">玫瑰粉</span>
       </div>
       <label class="control">唇色<input id="lip" type="range" min="0" max="100" value="0"><output for="lip">0</output></label>
@@ -276,7 +281,10 @@ select{padding:7px 10px;border-radius:8px;border:1px solid var(--line);backgroun
 <dialog class="release-dialog" id="release-dialog" aria-labelledby="release-title">
   <h2 id="release-title">版本紀錄</h2>
   <ol class="release-history">
-    <li><strong id="current-version">v11</strong> · <time datetime="2026-12-10">2026/12/10</time>
+    <li><strong id="current-version">v12</strong> · <time datetime="2026-12-21">2026/12/21</time>
+      <p>加強程式與連線限制。匯入上限為 50 MB、6,400 萬像素，單邊最多 16,384 像素。</p>
+      <p>隱私說明｜照片與臉部定位資料只在瀏覽器內處理，本站不會上傳或保存。下載的成品由你保管，使用分享功能時，所選應用程式會收到成品。</p></li>
+    <li><strong>v11</strong> · <time datetime="2026-12-10">2026/12/10</time>
       <p>可點選痘痘和小斑點局部修復，支援筆刷大小、復原與重做。</p></li>
     <li><strong>v10</strong>
       <p>對齊預覽與匯出的唇彩邊緣，提供原尺寸與品質選擇，改善拖放保護、單人定位、逐臉磨皮及偵測重試。</p></li>
@@ -1049,6 +1057,7 @@ async function loadPhoto(src,name,demo=false) {
   try {
     const image=await waitForImage(src);
     if(request!==state.request) return;
+    if(!fitsPhoto(image.naturalWidth,image.naturalHeight)){setStatus(sizeWarning);return;}
     const [w,h]=fit(image.naturalWidth,image.naturalHeight,previewMaxSide);
     const ctx=setCanvas(original,w,h);
     ctx.clearRect(0,0,w,h);ctx.drawImage(image,0,0,w,h);
@@ -1080,13 +1089,72 @@ async function loadPhoto(src,name,demo=false) {
     }
   }
 }
-function useFile(file) {
-  if(!file) return;
-  if(!/^image\/(jpeg|png|webp|heic|heif)(-sequence)?$/i.test(file.type) && !/\.(jpe?g|png|webp|hei[cf])$/i.test(file.name)) {
-    setStatus('請選擇 JPG、PNG、WebP 或 HEIC 照片。');return;
+const fitsPhoto=(w,h)=>w>0 && h>0 && w<=16384 && h<=16384 && w*h<=64000000;
+const sizeWarning='照片超過 6,400 萬像素或單邊 16,384 像素，請縮小後再試。';
+function inspectPhoto(buffer) {
+  const b=new Uint8Array(buffer), v=new DataView(buffer);
+  const tag=i=>String.fromCharCode(...b.subarray(i,i+4));
+  const u=i=>v.getUint32(i), s=i=>v.getUint16(i);
+  const le=i=>v.getUint16(i,true)+65536*b[i+2];
+  if(u(0)===0x89504e47 && u(4)===0x0d0a1a0a && u(8)===13 && tag(12)==='IHDR')
+    return ['png',u(16),u(20)];
+  if(s(0)===0xffd8) {
+    for(let i=2;i<b.length;) {
+      if(b[i++]!==255)break;
+      while(b[i]===255)i++;
+      const m=b[i++],len=s(i);
+      if(len<2 || i+len>b.length || m===218 || m===217)break;
+      if(m>=192 && m<=207 && ![196,200,204].includes(m) && len>=8)
+        return ['jpeg',s(i+5),s(i+3)];
+      i+=len;
+    }
   }
-  const url=URL.createObjectURL(file);
-  void loadPhoto(url,file.name).finally(()=>URL.revokeObjectURL(url));
+  if(tag(0)==='RIFF' && tag(8)==='WEBP'){
+    const type=tag(12);
+    if(type==='VP8X')return ['webp',le(24)+1,le(27)+1];
+    if(type==='VP8 ' && le(23)===0x2a019d)return ['webp',v.getUint16(26,true)&16383,v.getUint16(28,true)&16383];
+    if(type==='VP8L' && b[20]===47){
+      const n=v.getUint32(21,true);
+      return ['webp',(n&16383)+1,((n>>>14)&16383)+1];
+    }
+  }
+  if(tag(4)==='ftyp' && u(0)>=16 && u(0)<=b.length && /^(hei[csxm]|hev[csxm]|mif1|msf1)$/.test(tag(8))){
+    // HEIF may describe multiple images and tiles. Check all spatial extents.
+    let found=false;
+    function boxes(start,end,path){
+      for(let i=start;i+8<=end;){
+        const type=tag(i+4), extended=u(i)===1;
+        const length=extended?Number(v.getBigUint64(i+8)):(u(i)||end-i);
+        const data=i+(extended?16:8),next=i+length;
+        if(next>end || next<data)throw Error();
+        if(path.length && type===path[0])boxes(data+(type==='meta'?4:0),next,path.slice(1));
+        if(!path.length && type==='ispe' && data+12<=next){
+          found=true;
+          if(!fitsPhoto(u(data+4),u(data+8)))throw Error(sizeWarning);
+        }
+        i=next;
+      }
+    }
+    boxes(0,b.length,['meta','iprp','ipco']);
+    if(found)return ['heif'];
+  }
+  throw Error();
+}
+let pendingFile=0;
+async function useFile(file) {
+  if(!file)return;
+  const ticket=++pendingFile;
+  if(file.size>50*1024*1024){setStatus('檔案超過 50 MB，請縮小後再試。');return;}
+  try {
+    const [type,w,h]=inspectPhoto(await file.arrayBuffer());
+    if(ticket!==pendingFile)return;
+    if(type!=='heif' && !fitsPhoto(w,h))throw Error(sizeWarning);
+    const mime=type==='heif' && /heic/i.test(file.type||file.name)?'heic':type;
+    const url=URL.createObjectURL(file.slice(0,file.size,'image/'+mime));
+    try {await loadPhoto(url,file.name);} finally {URL.revokeObjectURL(url);}
+  } catch(error) {
+    if(ticket===pendingFile)setStatus(error.message===sizeWarning?sizeWarning:'請選擇有效的 JPG、PNG、WebP 或 HEIC／HEIF 照片。');
+  }
 }
 function makeBlur(input,radius,bounds,cache) {
   const [left,top,right,bottom]=bounds;
